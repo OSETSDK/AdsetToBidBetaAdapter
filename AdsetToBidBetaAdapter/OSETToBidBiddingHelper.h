@@ -4,6 +4,7 @@
 #import <Adset/OSETSDK.h>
 #import <WindMillSDK/WindMillSDK.h>
 #import <dispatch/dispatch.h>
+#import <math.h>
 
 static inline UIWindow *OSETToBidForegroundWindow(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -45,6 +46,16 @@ static inline OSETBiddingFailureReason OSETToBidLossReason(TBReason reason) {
     }
 }
 
+// 平台提供的竞败首位报价就是二价；缺失、非法或负数统一按0传入SDK。
+static inline NSNumber *OSETToBidSecondPrice(TBBidResultModel *result) {
+    if (![result isKindOfClass:TBBidResultModel.class] || ![result respondsToSelector:@selector(lossEcpm)]) return @0;
+    NSString *text = result.lossEcpm;
+    if (![text isKindOfClass:NSString.class]) return @0;
+    NSScanner *scanner = [NSScanner scannerWithString:text];
+    double price = 0;
+    return [scanner scanDouble:&price] && scanner.isAtEnd && isfinite(price) && price >= 0 ? @(price) : @0;
+}
+
 // 仅由下面的安全入口调用。只读取上报所需字段，不透传 ext / 推荐模型。
 static inline NSDictionary *OSETToBidBiddingInfo(AWMMediaBidResult *result, BOOL isWin) {
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
@@ -53,6 +64,7 @@ static inline NSDictionary *OSETToBidBiddingInfo(AWMMediaBidResult *result, BOOL
         @"win": @(isWin)
     }];
     if (isWin) {
+        info[@"secondPrice"] = OSETToBidSecondPrice(result.bidResult);
         if ([result respondsToSelector:@selector(winnerPrice)]) {
             int64_t price = result.winnerPrice;
             if (price > 0) {
