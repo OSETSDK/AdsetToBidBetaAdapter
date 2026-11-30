@@ -10,6 +10,17 @@
 #import <WindFoundation/WindFoundation.h>
 #import <Adset/OSETSDK.h>
 #import "OSETToBidBiddingHelper.h"
+
+/** 奖励扩展能力声明，用于兼容尚未公开该属性的旧版ToBid头文件。 */
+@protocol OSETToBidRewardInfoMetadata <NSObject>
+- (void)setExtraInfo:(NSDictionary<NSString *, id> *)extraInfo;
+@end
+
+/** 验奖失败能力声明；调用前仍检查当前平台是否支持。 */
+@protocol OSETToBidRewardFailureBridge <NSObject>
+- (void)rewardedVideoAd:(id<AWMCustomAdapter>)adapter didRewardFailWithError:(nullable NSError *)error;
+@end
+
 @interface OSETCustomToBidRewardAdapter ()<OSETRewardVideoAdDelegate>
 @property (nonatomic, weak) id<AWMCustomRewardedVideoAdapterBridge> bridge;
 @property (atomic, strong) OSETRewardVideoAd *rewardAd;
@@ -95,11 +106,31 @@
     [self.bridge rewardedVideoAdDidVisible:self];
 
 }
-/** 转发奖励回调。 */
+/** 按平台支持的接口转发验奖结果和奖励扩展。 */
 - (void)rewardVideoOnReward:(OSETRewardVideoAd *)rewardVideoAd checkString:(NSString *)checkString {
-    if (!rewardVideoAd.verify) { return; }
+    if (!rewardVideoAd || rewardVideoAd != self.rewardAd) return;
+    id<AWMCustomRewardedVideoAdapterBridge> bridge = self.bridge;
+    NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithDictionary:rewardVideoAd.rewardExtra ?: @{}];
+    extra[@"reward_type"] = @(rewardVideoAd.rewardType);
+    extra[@"verify"] = @(rewardVideoAd.verify);
+    if (!rewardVideoAd.verify) {
+        // 旧版Beta没有失败桥接接口，不能用成功或播放错误回调代替。
+        if ([(id<NSObject>)bridge respondsToSelector:@selector(rewardedVideoAd:didRewardFailWithError:)]) {
+            NSString *message = [extra[@"server_msg"] isKindOfClass:NSString.class] ? extra[@"server_msg"] : nil;
+            NSMutableDictionary *userInfo = [extra mutableCopy];
+            userInfo[NSLocalizedDescriptionKey] = message.length ? message : @"奖励校验失败";
+            NSError *error = [NSError errorWithDomain:@"OSETToBidAdapter" code:-1 userInfo:userInfo];
+            [(id<OSETToBidRewardFailureBridge>)bridge rewardedVideoAd:self didRewardFailWithError:error];
+        }
+        return;
+    }
     WindMillRewardInfo *info = [[WindMillRewardInfo alloc] initWithIsCompeltedView:YES];
-    [self.bridge rewardedVideoAd:self didRewardSuccessWithInfo:info];
+    info.userId = [extra[@"user_id"] isKindOfClass:NSString.class] ? extra[@"user_id"] : rewardVideoAd.userId;
+    // 新版平台通过extraInfo承载渠道奖励字段，旧版没有此属性时保持可调用。
+    if ([info respondsToSelector:@selector(setExtraInfo:)]) {
+        [(id<OSETToBidRewardInfoMetadata>)info setExtraInfo:[extra copy]];
+    }
+    [bridge rewardedVideoAd:self didRewardSuccessWithInfo:info];
 }
 
 @end
