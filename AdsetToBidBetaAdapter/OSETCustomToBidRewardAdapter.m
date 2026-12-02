@@ -11,6 +11,8 @@
 #import <Adset/OSETSDK.h>
 #import "OSETToBidBiddingHelper.h"
 
+NSNotificationName const OSETToBidRewardVerificationDidFailNotification = @"OSETToBidRewardVerificationDidFailNotification";
+
 /** 奖励扩展能力声明，用于兼容尚未公开该属性的旧版ToBid头文件。 */
 @protocol OSETToBidRewardInfoMetadata <NSObject>
 - (void)setExtraInfo:(NSDictionary<NSString *, id> *)extraInfo;
@@ -114,13 +116,17 @@
     extra[@"reward_type"] = @(rewardVideoAd.rewardType);
     extra[@"verify"] = @(rewardVideoAd.verify);
     if (!rewardVideoAd.verify) {
-        // 旧版Beta没有失败桥接接口，不能用成功或播放错误回调代替。
+        NSString *message = [extra[@"server_msg"] isKindOfClass:NSString.class] ? extra[@"server_msg"] : nil;
+        NSMutableDictionary *userInfo = [extra mutableCopy];
+        userInfo[NSLocalizedDescriptionKey] = message.length ? message : @"奖励校验失败";
+        NSError *error = [NSError errorWithDomain:@"OSETToBidAdapter" code:-1 userInfo:userInfo];
         if ([(id<NSObject>)bridge respondsToSelector:@selector(rewardedVideoAd:didRewardFailWithError:)]) {
-            NSString *message = [extra[@"server_msg"] isKindOfClass:NSString.class] ? extra[@"server_msg"] : nil;
-            NSMutableDictionary *userInfo = [extra mutableCopy];
-            userInfo[NSLocalizedDescriptionKey] = message.length ? message : @"奖励校验失败";
-            NSError *error = [NSError errorWithDomain:@"OSETToBidAdapter" code:-1 userInfo:userInfo];
             [(id<OSETToBidRewardFailureBridge>)bridge rewardedVideoAd:self didRewardFailWithError:error];
+        } else {
+            // 保留旧平台的真实失败结果，宿主通过请求参数区分不同加载轮次。
+            WindMillAdRequest *request = [[bridge adRequest] copy];
+            [NSNotificationCenter.defaultCenter postNotificationName:OSETToBidRewardVerificationDidFailNotification
+                                                             object:request userInfo:@{@"error": error}];
         }
         return;
     }

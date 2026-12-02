@@ -62,4 +62,10 @@ a04、信息流模板在广告源自定义参数中配置 `isExpressAd: true`；
 - 加载成功后再展示；在主线程传入有效的控制器或窗口。
 - ToBid 正式版、Beta、RC 适配器仅选择与宿主 SDK 对应的一套。
 
+## 验奖失败结果
+
+平台支持`rewardedVideoAd:didRewardFailWithError:`时，适配器通过平台的失败桥接转发。Beta 5.2.0没有此接口，适配器改发`OSETToBidRewardVerificationDidFailNotification`，不触发成功或播放错误回调。
+
+通知的`object`为当前`WindMillAdRequest`副本，`userInfo[@"error"]`为包含原始奖励扩展的`NSError`。宿主可在每次请求的`options`中放入自己的唯一请求标识，并在接收通知时校验，避免旧广告结果影响新广告；界面更新切到主线程。通知本身不展示界面，不替代宿主的发奖校验。
+
 许可证：[Apache 2.0](LICENSE)。
