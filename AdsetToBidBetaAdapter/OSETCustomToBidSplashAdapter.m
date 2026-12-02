@@ -34,6 +34,7 @@
     self.parameter = parameter;
     NSString *osetSlotId = parameter.placementId;
     UIWindow *loadWindow = [self.bridge viewControllerForPresentingModalView].view.window ?: OSETToBidForegroundWindow();
+    self.splashAd.delegate = nil;
     self.splashAd = [[OSETSplashAd alloc] initWithSlotId:osetSlotId window:loadWindow bottomView:parameter.extra[WindMillConstant.BottomView]];
     self.splashAd.delegate = self;
     [self.splashAd loadSplashAd];
@@ -64,15 +65,18 @@
 #pragma mark - OSETSplashAdDelegate
 
 - (void)splashDidReceiveSuccess:(id)splashAd slotId:(NSString *)slotId{
+    if (splashAd != self.splashAd) return;
     NSString *price = [NSString stringWithFormat:@"%ld",(long)self.splashAd.eCPM];
     [self.bridge splashAd:self didAdServerResponseWithExt:@{
         WindMillConstant.ECPM : price
     }];
+    if (splashAd != self.splashAd) return;
     self.isReady = YES;
     [self.bridge splashAdDidLoad:self];
 }
 
 - (void)splashLoadToFailed:(id)splashAd error:(NSError *)error{
+    if (splashAd != self.splashAd) return;
     self.isReady = NO;
     [self.bridge splashAd:self didLoadFailWithError:error ext:nil];
 //    self.splashAd.delegate = nil;
@@ -80,11 +84,13 @@
 }
 
 - (void)splashDidClick:(id)splashAd{
+    if (splashAd != self.splashAd) return;
 //    NSLog(@"OSETSDK click");
     [self.bridge splashAdDidClick:self];
 }
 
 - (void)splashDidClose:(id)splashAd{
+    if (splashAd != self.splashAd) return;
 //    NSLog(@"OSETSDK close");
     self.splashAd.delegate = nil;
     self.splashAd = nil;
@@ -92,9 +98,11 @@
 
 }
 - (void)splashAdExposured:(id)splashAd{
+    if (splashAd != self.splashAd) return;
     [self.bridge splashAdWillVisible:self];
 }
 - (void)splashWillClose:(id)splashAd{
+    if (splashAd != self.splashAd) return;
 }
 
 - (void)dealloc {

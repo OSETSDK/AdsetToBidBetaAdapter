@@ -18,6 +18,8 @@
 @property (atomic,strong) OSETNativeDataAd *nativeDataAd;
 @property (atomic, strong) id biddingAd;
 @property (nonatomic, assign) BOOL isExpressAd;
+@property (nonatomic, assign) BOOL loaded;
+@property (nonatomic, strong) OSETNativeDataAdObject *loadedData;
 
 @end
 
@@ -31,38 +33,25 @@
 }
 
 - (void)loadAdWithPlacementId:(NSString *)placementId adSize:(CGSize)size parameter:(AWMParameter *)parameter {
-    self.biddingAd = nil;
+    [self destory];
     NSDictionary *customInfo = [parameter.customInfo isKindOfClass:NSDictionary.class] ? parameter.customInfo : nil;
     id express = customInfo[@"isExpressAd"];
     self.isExpressAd = [express respondsToSelector:@selector(boolValue)] && [express boolValue];
     UIViewController *viewController = OSETToBidForegroundWindow().rootViewController;
-    // 获取特定键的值
+    // 每轮使用本次 slot、尺寸及宿主，旧对象与回调在上面解除。
     if (self.isExpressAd) {
-        if(!self.nativeAd){
-            NSString *osetSlotId = placementId;
-            self.nativeAd = [[OSETNativeAd alloc] initWithSlotId:osetSlotId size:size rootViewController:viewController];
-            self.nativeAd.delegate = self;
-            [self.nativeAd loadAdData];
-        }else{
-            self.nativeAd.delegate = self;
-            [self.nativeAd loadAdData];
-        }
-
-    }else{
-        if(!self.nativeDataAd){
-            NSString *osetSlotId = placementId;
-            self.nativeDataAd = [[OSETNativeDataAd alloc]initWithSlotId:osetSlotId size:size rootViewController:viewController];
-            self.nativeDataAd.delegate = self;
-            [self.nativeDataAd loadAdData];
-        }else{
-            self.nativeDataAd.delegate = self;
-            [self.nativeDataAd loadAdData];
-        }
+        self.nativeAd = [[OSETNativeAd alloc] initWithSlotId:placementId size:size rootViewController:viewController];
+        self.nativeAd.delegate = self;
+        [self.nativeAd loadAdData];
+    } else {
+        self.nativeDataAd = [[OSETNativeDataAd alloc] initWithSlotId:placementId size:size rootViewController:viewController];
+        self.nativeDataAd.delegate = self;
+        [self.nativeDataAd loadAdData];
     }
 }
 
 - (BOOL)mediatedAdStatus {
-    return YES;
+    return self.loaded && self.biddingAd && (!self.loadedData || self.loadedData.isAdValid);
 }
 
 - (void)didReceiveBidResult:(AWMMediaBidResult *)result {
@@ -70,6 +59,8 @@
 }
 
 - (void)destory {
+    self.loaded = NO;
+    self.loadedData = nil;
     self.nativeAd.delegate = nil;
     self.nativeDataAd.delegate = nil;
     self.nativeAd = nil;
@@ -90,6 +81,8 @@
             code:-1 userInfo:@{NSLocalizedDescriptionKey: @"OSET 自渲染信息流返回空广告"}]];
         return;
     }
+    self.loaded = YES;
+    self.loadedData = adData;
     self.biddingAd = loadedAd;
     NSString *price = [NSString stringWithFormat:@"%ld",(long)adData.eCPM];
     [self.bridge nativeAd:self didAdServerResponseWithExt:@{
@@ -109,6 +102,8 @@
 /// @param nativeDataAd 信息流实例
 /// @param error 错误信息
 - (void)nativeDataAdFailedToLoad:(id)nativeDataAd error:(NSError *)error{
+    if (nativeDataAd != self.nativeDataAd) return;
+    self.loaded = NO;
     [self.bridge nativeAd:self didLoadFailWithError:error];
 }
 
@@ -125,6 +120,7 @@
         return;
     }
     // bridge 可能同步触发竞价结果，先保存当前广告 View。
+    self.loaded = YES;
     self.biddingAd = adView;
     NSString *price = [NSString stringWithFormat:@"%ld",(long)adView.eCPM];
     [self.bridge nativeAd:self didAdServerResponseWithExt:@{
@@ -146,47 +142,51 @@
 }
 
 - (void)nativeExpressAdRenderSuccess:(id)nativeExpressView{
+    if (nativeExpressView != self.biddingAd || !self.loaded) return;
     if([nativeExpressView isKindOfClass:[UIView class]]){
         [self.bridge nativeAd:self renderSuccessWithExpressView:nativeExpressView];
     }else{
     }
 }
 - (void)nativeExpressAdFailedToLoad:(nonnull id)nativeExpressAd error:(nonnull NSError *)error {
+    if (nativeExpressAd != self.nativeAd) return;
+    self.loaded = NO;
     [self.bridge nativeAd:self didLoadFailWithError:error];
 
 }
 - (void)nativeExpressAdFailedToRender:(nonnull id)nativeExpressView {
+    if (nativeExpressView != self.biddingAd) return;
+    self.loaded = NO;
     [self.bridge nativeAd:self renderFailWithExpressView:nativeExpressView andError:[NSError new]];
 
 }
 - (void)nativeExpressAdDidClick:(nonnull id)nativeExpressView {
+    if (nativeExpressView != self.biddingAd || !self.loaded) return;
     [self.bridge nativeAd:self didClickWithMediatedNativeAd:nativeExpressView];
 
 }
 - (void)nativeExpressAdDidClose:(nonnull id)nativeExpressView {
+    if (nativeExpressView != self.biddingAd) return;
+    self.loaded = NO;
     [self.bridge nativeAd:self didClose:nativeExpressView closeReasons:@[]];
 }
 
 - (void)nativeExpressAdDidExposured:(id)nativeExpressView{
-    if([nativeExpressView isKindOfClass:[UIView class]]){
-        UIView * v = nativeExpressView;
-        if(v.superview){
-            CGRect r = v.superview.frame;
-            v.superview.frame = CGRectMake(r.origin.x, r.origin.y, v.bounds.size.width, v.bounds.size.height);
-        }
-    }
+    if (nativeExpressView != self.biddingAd || !self.loaded) return;
     [self.bridge nativeAd:self didVisibleWithMediatedNativeAd:nativeExpressView];
 }
 /**
  广告曝光回调
  */
 - (void)OSETNativeAdViewCreatorWillExpose:(OSETNativeAdRenderer *)renderer{
+    if (renderer.dataObject != self.loadedData || !self.loaded) return;
     [self.bridge nativeAd:self didVisibleWithMediatedNativeAd:renderer.dataObject];
 }
 /**
  广告点击回调
  */
 - (void)OSETNativeAdViewCreatorDidClick:(OSETNativeAdRenderer *)renderer{
+    if (renderer.dataObject != self.loadedData || !self.loaded) return;
     [self.bridge nativeAd:self didClickWithMediatedNativeAd:renderer.dataObject];
 }
 
@@ -194,6 +194,8 @@
  广告关闭回调
  */
 - (void)OSETNativeAdViewCreatorDidClose:(OSETNativeAdRenderer *)renderer{
+    if (renderer.dataObject != self.loadedData || !self.loaded) return;
+    self.loaded = NO;
     [self.bridge nativeAd:self didClose:renderer.dataObject closeReasons:@[]];
 }
 
