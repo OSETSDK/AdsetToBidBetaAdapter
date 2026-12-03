@@ -10,11 +10,7 @@
 #import "OSETNativeAdViewCreator.h"
 #import <WindFoundation/WindFoundation.h>
 #import "OSETCustomToBidNativeAdData.h"
-#if __has_include(<OSETSDK/OSETSDK.h>)
 #import <OSETSDK/OSETSDK.h>
-#else
-#import <Adset/OSETSDK.h>
-#endif
 #import "OSETToBidBiddingHelper.h"
 @interface OSETCustomToBidNativeAdapter ()<OSETNativeAdDelegate,OSETNativeDataAdDelegate,OSETNativeAdViewCreatorDelegate>
 @property (nonatomic, weak) id<AWMCustomNativeAdapterBridge> bridge;

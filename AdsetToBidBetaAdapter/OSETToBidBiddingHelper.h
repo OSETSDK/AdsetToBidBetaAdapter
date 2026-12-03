@@ -1,11 +1,7 @@
 #ifndef OSETToBidBiddingHelper_h
 #define OSETToBidBiddingHelper_h
 
-#if __has_include(<OSETSDK/OSETSDK.h>)
 #import <OSETSDK/OSETSDK.h>
-#else
-#import <Adset/OSETSDK.h>
-#endif
 #import <WindMillSDK/WindMillSDK.h>
 #import <dispatch/dispatch.h>
 #import <math.h>
