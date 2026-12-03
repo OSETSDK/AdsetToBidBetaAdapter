@@ -1,4 +1,3 @@
-#import <objc/runtime.h>
 //
 //  OSETCustomToBidBannerAdapter.m
 //  YhsADSProject
@@ -12,32 +11,58 @@
 #import <Adset/OSETSDK.h>
 #import "OSETToBidBiddingHelper.h"
 
-// Banner 加载成功只返回视图，使用每轮代理绑定请求，避免旧视图污染新轮次。
-@interface OSETToBidBannerDelegateProxy : NSProxy
-@property (nonatomic, weak) id target;
-@property (nonatomic, copy) BOOL (^isCurrent)(void);
-@end
-@implementation OSETToBidBannerDelegateProxy
-- (BOOL)respondsToSelector:(SEL)selector { return self.isCurrent() && [self.target respondsToSelector:selector]; }
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
-    NSMethodSignature *signature = [self.target methodSignatureForSelector:selector];
-    if (signature) return signature;
-    struct objc_method_description method = protocol_getMethodDescription(@protocol(OSETBannerAdDelegate), selector, NO, YES);
-    return method.types ? [NSMethodSignature signatureWithObjCTypes:method.types] : nil;
-}
-- (void)forwardInvocation:(NSInvocation *)invocation {
-    id target = self.target;
-    if (self.isCurrent() && [target respondsToSelector:invocation.selector]) [invocation invokeWithTarget:target];
-}
-@end
+@class OSETToBidBannerRequestDelegate;
 
 @interface  OSETCustomToBidBannerAdapter()<OSETBannerAdDelegate>
-@property (nonatomic, strong) OSETToBidBannerDelegateProxy *requestDelegate;
+@property (nonatomic, strong) OSETToBidBannerRequestDelegate *requestDelegate;
 @property (nonatomic, weak) id<AWMCustomBannerAdapterBridge> bridge;
 @property (atomic,strong) OSETBannerAd *bannerAd;
 @property (atomic,strong)OSETBaseView * view;
 @property (nonatomic, assign) BOOL isReady;
 @end
+
+/** 每轮Banner的回调接收器；请求失效后不再向适配器交付回调。 */
+@interface OSETToBidBannerRequestDelegate : NSObject <OSETBannerAdDelegate>
+/// 本轮请求所属适配器。
+@property (nonatomic, weak) OSETCustomToBidBannerAdapter *owner;
+/// 本轮SDK广告入口，用于区分迟到回调。
+@property (nonatomic, weak) OSETBannerAd *request;
+@end
+@implementation OSETToBidBannerRequestDelegate
+- (id<OSETBannerAdDelegate>)currentTarget {
+    OSETCustomToBidBannerAdapter *owner=self.owner;
+    OSETBannerAd *request=self.request;
+    return request && owner.bannerAd==request ? owner : nil;
+}
+- (BOOL)respondsToSelector:(SEL)selector {
+    if (selector==@selector(bannerDidReceiveSuccess:slotId:) || selector==@selector(bannerLoadToFailed:error:) ||
+        selector==@selector(bannerDidClick:) || selector==@selector(bannerDidClose:) || selector==@selector(bannerDidExposures:)) {
+        return [[self currentTarget] respondsToSelector:selector];
+    }
+    return [super respondsToSelector:selector];
+}
+- (void)bannerDidReceiveSuccess:(id)banner slotId:(NSString *)slotId {
+    id<OSETBannerAdDelegate> target=[self currentTarget];
+    if ([target respondsToSelector:_cmd]) [target bannerDidReceiveSuccess:banner slotId:slotId];
+}
+- (void)bannerLoadToFailed:(id)banner error:(NSError *)error {
+    id<OSETBannerAdDelegate> target=[self currentTarget];
+    if ([target respondsToSelector:_cmd]) [target bannerLoadToFailed:banner error:error];
+}
+- (void)bannerDidClick:(id)banner {
+    id<OSETBannerAdDelegate> target=[self currentTarget];
+    if ([target respondsToSelector:_cmd]) [target bannerDidClick:banner];
+}
+- (void)bannerDidClose:(id)banner {
+    id<OSETBannerAdDelegate> target=[self currentTarget];
+    if ([target respondsToSelector:_cmd]) [target bannerDidClose:banner];
+}
+- (void)bannerDidExposures:(id)banner {
+    id<OSETBannerAdDelegate> target=[self currentTarget];
+    if ([target respondsToSelector:_cmd]) [target bannerDidExposures:banner];
+}
+@end
+
 
 @implementation OSETCustomToBidBannerAdapter
 - (instancetype)initWithBridge:(id<AWMCustomBannerAdapterBridge>)bridge {
@@ -69,13 +94,11 @@
     NSString *osetSlotId = parameter.placementId;
     self.bannerAd.delegate = nil;
     self.bannerAd = [[OSETBannerAd alloc]initWithSlotId:osetSlotId  rootViewController:viewController rect:CGRectMake(0, 0, adSize.width, adSize.height)];
-    __weak typeof(self) weakSelf = self;
-    __weak OSETBannerAd *request = self.bannerAd;
-    OSETToBidBannerDelegateProxy *proxy = [OSETToBidBannerDelegateProxy alloc];
-    proxy.target = self;
-    proxy.isCurrent = ^BOOL { return request && weakSelf.bannerAd == request; };
-    self.requestDelegate = proxy;
-    self.bannerAd.delegate = (id<OSETBannerAdDelegate>)proxy;
+    OSETToBidBannerRequestDelegate *delegate=[[OSETToBidBannerRequestDelegate alloc] init];
+    delegate.owner=self;
+    delegate.request=self.bannerAd;
+    self.requestDelegate=delegate;
+    self.bannerAd.delegate=delegate;
     [self.bannerAd loadAdData];
 }
 - (BOOL)mediatedAdStatus {
