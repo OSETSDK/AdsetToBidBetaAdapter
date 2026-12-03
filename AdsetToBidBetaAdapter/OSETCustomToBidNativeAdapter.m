@@ -10,7 +10,11 @@
 #import "OSETNativeAdViewCreator.h"
 #import <WindFoundation/WindFoundation.h>
 #import "OSETCustomToBidNativeAdData.h"
+#if __has_include(<OSETSDK/OSETSDK.h>)
+#import <OSETSDK/OSETSDK.h>
+#else
 #import <Adset/OSETSDK.h>
+#endif
 #import "OSETToBidBiddingHelper.h"
 @interface OSETCustomToBidNativeAdapter ()<OSETNativeAdDelegate,OSETNativeDataAdDelegate,OSETNativeAdViewCreatorDelegate>
 @property (nonatomic, weak) id<AWMCustomNativeAdapterBridge> bridge;
@@ -157,7 +161,7 @@
 - (void)nativeExpressAdFailedToRender:(nonnull id)nativeExpressView {
     if (nativeExpressView != self.biddingAd) return;
     self.loaded = NO;
-    [self.bridge nativeAd:self renderFailWithExpressView:nativeExpressView andError:[NSError new]];
+    [self.bridge nativeAd:self renderFailWithExpressView:nativeExpressView andError:[NSError errorWithDomain:@"OSETToBidAdapter" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"模板信息流渲染失败"}]];
 
 }
 - (void)nativeExpressAdDidClick:(nonnull id)nativeExpressView {

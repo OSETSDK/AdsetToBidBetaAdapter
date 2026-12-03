@@ -8,7 +8,11 @@
 #import "OSETCustomToBidBannerAdapter.h"
 
 #import <WindFoundation/WindFoundation.h>
+#if __has_include(<OSETSDK/OSETSDK.h>)
+#import <OSETSDK/OSETSDK.h>
+#else
 #import <Adset/OSETSDK.h>
+#endif
 #import "OSETToBidBiddingHelper.h"
 
 @class OSETToBidBannerRequestDelegate;
@@ -73,26 +77,29 @@
     return self;
 }
 - (void)loadAdWithPlacementId:(NSString *)placementId parameter:(AWMParameter *)parameter {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self loadAdWithPlacementId:placementId parameter:parameter]; });
+        return;
+    }
     self.isReady = NO;
     self.view = nil;
-    NSString *sizeStr = [parameter.customInfo objectForKey:@"adSize"];
-    CGSize adSize = CGSizeFromString(sizeStr);
-    UIViewController *viewController = [self.bridge viewControllerForPresentingModalView];
-    if (CGSizeEqualToSize(CGSizeZero, adSize)) {
-        adSize = CGSizeMake(viewController.view.frame.size.width, 80);
-    }else{
-        if(adSize.width > viewController.view.frame.size.width){
-            adSize.width = viewController.view.frame.size.width;
-        }
-        if(adSize.width < 100){
-            adSize.width = 100;
-        }
-        if(adSize.height < 80){
-            adSize.height = 80;
-        }
-    }
-    NSString *osetSlotId = parameter.placementId;
     self.bannerAd.delegate = nil;
+    self.bannerAd = nil;
+    self.requestDelegate = nil;
+    UIViewController *viewController = [self.bridge viewControllerForPresentingModalView];
+    CGFloat hostWidth = CGRectGetWidth(viewController.view.bounds);
+    if (!viewController || !isfinite(hostWidth) || hostWidth <= 0) {
+        NSError *error = [NSError errorWithDomain:@"OSETToBidBannerAdapter" code:72002
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Banner 缺少可用的展示容器"}];
+        [self.bridge bannerAd:self didLoadFailWithError:error ext:nil];
+        return;
+    }
+    id customInfo = parameter.customInfo;
+    id sizeString = [customInfo isKindOfClass:NSDictionary.class] ? customInfo[@"adSize"] : nil;
+    CGSize adSize = [sizeString isKindOfClass:NSString.class] ? CGSizeFromString(sizeString) : CGSizeZero;
+    adSize.width = isfinite(adSize.width) && adSize.width > 0 ? MIN(hostWidth, MAX(100, adSize.width)) : hostWidth;
+    adSize.height = isfinite(adSize.height) && adSize.height > 0 ? MAX(80, adSize.height) : 80;
+    NSString *osetSlotId = parameter.placementId;
     self.bannerAd = [[OSETBannerAd alloc]initWithSlotId:osetSlotId  rootViewController:viewController rect:CGRectMake(0, 0, adSize.width, adSize.height)];
     OSETToBidBannerRequestDelegate *delegate=[[OSETToBidBannerRequestDelegate alloc] init];
     delegate.owner=self;

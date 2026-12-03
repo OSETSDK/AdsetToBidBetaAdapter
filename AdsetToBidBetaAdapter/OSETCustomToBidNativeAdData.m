@@ -6,7 +6,11 @@
 //
 
 #import "OSETCustomToBidNativeAdData.h"
+#if __has_include(<OSETSDK/OSETSDK.h>)
+#import <OSETSDK/OSETSDK.h>
+#else
 #import <Adset/OSETSDK.h>
+#endif
 @interface OSETCustomToBidNativeAdData ()
 @property (nonatomic, weak) OSETNativeDataAdObject *ad;
 @end

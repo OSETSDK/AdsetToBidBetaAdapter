@@ -7,7 +7,11 @@
 
 #import "OSETCustomToBidInitAdapter.h"
 
+#if __has_include(<OSETSDK/OSETSDK.h>)
+#import <OSETSDK/OSETSDK.h>
+#else
 #import <Adset/OSETSDK.h>
+#endif
 
 @interface OSETCustomToBidInitAdapter ()
 @property (nonatomic, weak) id<AWMCustomConfigAdapterBridge> bridge;
