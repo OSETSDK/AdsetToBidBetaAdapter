@@ -62,7 +62,22 @@
 }
 
 - (void)registerContainer:(UIView *)containerView withClickableViews:(NSArray<UIView *> *)clickableViews {
-    [self.expressDataAdRender registerContainerView:containerView withDataObject:self.expressDataAdRender.dataObject];
+    OSETNativeDataAdObject *data = self.expressDataAdRender.dataObject;
+    [self.expressDataAdRender registerContainerView:containerView withDataObject:data];
+    UIView *host = self.mediaView;
+    UIView *player = self.expressDataAdRender.mediaView;
+    if (containerView && host && player && player != host) {
+        if (![host isDescendantOfView:containerView]) {
+            if (CGRectIsEmpty(host.frame)) {
+                host.frame = containerView.bounds;
+                host.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            }
+            [containerView insertSubview:host atIndex:0];
+        }
+        player.frame = host.bounds;
+        player.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [host addSubview:player];
+    }
     [self.expressDataAdRender registerClickableViews:clickableViews];
     [self.expressDataAdRender registerCloseView:self.dislikeBtn];
 }
@@ -95,13 +110,19 @@
 }
 - (UIImageView *)imageView {
     if (!_imageView) {
-        NSArray *imageAry = self.expressDataAdRender.dataObject.imageList;
+        OSETNativeDataAdObject *data = self.expressDataAdRender.dataObject;
+        NSArray *images = data.imageList;
         _imageView = [[UIImageView alloc] init];
         _imageView.contentMode = UIViewContentModeScaleAspectFit;
-        if(imageAry.count > 0) {
-            NSString *image = imageAry.firstObject[@"url"];
-            NSURL *imgURL = [NSURL URLWithString:image];
-            [_imageView sm_setImageWithURL:imgURL placeholderImage:self.image];
+        id entry = [images isKindOfClass:NSArray.class] ? images.firstObject : nil;
+        id url = [entry isKindOfClass:NSDictionary.class] ? entry[@"url"] : nil;
+        NSURL *imageURL = [url isKindOfClass:NSString.class] && [url length] ? [NSURL URLWithString:url] : nil;
+        if (!imageURL && data.coverUrl.length) {
+            imageURL = [NSURL URLWithString:data.coverUrl];
+        }
+        _imageView.image = self.image;
+        if (imageURL) {
+            [_imageView sm_setImageWithURL:imageURL placeholderImage:self.image];
         }
     }
     return _imageView;
@@ -110,7 +131,13 @@
     return @[];
 }
 - (UIView *)mediaView {
-    return  self.expressDataAdRender.mediaView;
+    if (!self.expressDataAdRender.dataObject.isVideoAd) return nil;
+    // ToBid先取媒体容器做布局，奇点在登记广告后才创建播放器。
+    if (!_mediaView) {
+        _mediaView = [UIView new];
+        _mediaView.clipsToBounds = YES;
+    }
+    return _mediaView;
 }
 - (UIView *)interactiveView {
     if(self.expressDataAdRender.dataObject.isShake){

@@ -14,7 +14,6 @@
 @interface OSETCustomToBidSplashAdapter ()<OSETSplashAdDelegate>
 @property (nonatomic, weak) id<AWMCustomSplashAdapterBridge> bridge;
 @property (atomic, strong) OSETSplashAd *splashAd;
-@property (nonatomic, strong) AWMParameter *parameter;
 @property (nonatomic, assign) BOOL isReady;
 @end
 
@@ -27,29 +26,40 @@
     return self;
 }
 - (BOOL)mediatedAdStatus {
-    return self.isReady;
+    return self.isReady && self.splashAd.isAdValid;
 }
 - (void)loadAdWithPlacementId:(NSString *)placementId parameter:(AWMParameter *)parameter {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self loadAdWithPlacementId:placementId parameter:parameter]; });
+        return;
+    }
     self.isReady = NO;
-    self.parameter = parameter;
-    NSString *osetSlotId = parameter.placementId;
+    NSString *slotId = parameter.placementId;
     UIWindow *loadWindow = [self.bridge viewControllerForPresentingModalView].view.window ?: OSETToBidForegroundWindow();
+    id extra = parameter.extra;
+    id bottomView = [extra isKindOfClass:NSDictionary.class] ? extra[WindMillConstant.BottomView] : nil;
     self.splashAd.delegate = nil;
-    self.splashAd = [[OSETSplashAd alloc] initWithSlotId:osetSlotId window:loadWindow bottomView:parameter.extra[WindMillConstant.BottomView]];
+    self.splashAd = [[OSETSplashAd alloc] initWithSlotId:slotId window:loadWindow bottomView:[bottomView isKindOfClass:UIView.class] ? bottomView : nil];
     self.splashAd.delegate = self;
     [self.splashAd loadSplashAd];
 }
 - (void)showSplashAdInWindow:(UIWindow *)window parameter:(AWMParameter *)parameter {
-    UIView *bottomView = [parameter.extra objectForKey:WindMillConstant.BottomView];
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self showSplashAdInWindow:window parameter:parameter]; });
+        return;
+    }
     UIWindow *targetWindow = window ?: [self.bridge viewControllerForPresentingModalView].view.window ?: OSETToBidForegroundWindow();
-    if (!targetWindow.rootViewController) {
+    BOOL ready = self.mediatedAdStatus;
+    if (!ready || !targetWindow.rootViewController) {
+        NSString *message = !ready ? @"开屏广告未就绪或已失效" : @"开屏展示窗口不可用";
         NSError *error = [NSError errorWithDomain:@"OSETToBidAdapter" code:70002
-                                         userInfo:@{NSLocalizedDescriptionKey: @"开屏展示窗口不可用"}];
+                                         userInfo:@{NSLocalizedDescriptionKey: message}];
         [self.bridge splashAdDidShowFailed:self error:error];
         return;
     }
-    [self.splashAd showSplashAdWithWindow:targetWindow bottomView:bottomView];
-
+    id extra = parameter.extra;
+    id bottomView = [extra isKindOfClass:NSDictionary.class] ? extra[WindMillConstant.BottomView] : nil;
+    [self.splashAd showSplashAdWithWindow:targetWindow bottomView:[bottomView isKindOfClass:UIView.class] ? bottomView : nil];
 }
 - (void)didReceiveBidResult:(AWMMediaBidResult *)result {
     OSETToBidReportBidResult(self.splashAd, result);
@@ -91,6 +101,7 @@
 
 - (void)splashDidClose:(id)splashAd{
     if (splashAd != self.splashAd) return;
+    self.isReady = NO;
 //    NSLog(@"OSETSDK close");
     self.splashAd.delegate = nil;
     self.splashAd = nil;
@@ -100,6 +111,11 @@
 - (void)splashAdExposured:(id)splashAd{
     if (splashAd != self.splashAd) return;
     [self.bridge splashAdWillVisible:self];
+}
+- (void)splashAdExposuredToFailed:(id)splashAd error:(NSError *)error {
+    if (splashAd != self.splashAd) return;
+    self.isReady = NO;
+    [self.bridge splashAdDidShowFailed:self error:error];
 }
 - (void)splashWillClose:(id)splashAd{
     if (splashAd != self.splashAd) return;
