@@ -34,17 +34,24 @@
 
 - (void)loadAdWithPlacementId:(NSString *)placementId adSize:(CGSize)size parameter:(AWMParameter *)parameter {
     [self destory];
+    NSString *slotId = parameter.placementId;
+    if (slotId.length == 0) {
+        NSError *error = [NSError errorWithDomain:@"OSETToBidAdapter" code:-1
+                                         userInfo:@{NSLocalizedDescriptionKey: @"信息流广告位缺失"}];
+        [self.bridge nativeAd:self didLoadFailWithError:error];
+        return;
+    }
     NSDictionary *customInfo = [parameter.customInfo isKindOfClass:NSDictionary.class] ? parameter.customInfo : nil;
     id express = customInfo[@"isExpressAd"];
     self.isExpressAd = [express respondsToSelector:@selector(boolValue)] && [express boolValue];
     UIViewController *viewController = OSETToBidForegroundWindow().rootViewController;
     // 每轮使用本次 slot、尺寸及宿主，旧对象与回调在上面解除。
     if (self.isExpressAd) {
-        self.nativeAd = [[OSETNativeAd alloc] initWithSlotId:placementId size:size rootViewController:viewController];
+        self.nativeAd = [[OSETNativeAd alloc] initWithSlotId:slotId size:size rootViewController:viewController];
         self.nativeAd.delegate = self;
         [self.nativeAd loadAdData];
     } else {
-        self.nativeDataAd = [[OSETNativeDataAd alloc] initWithSlotId:placementId size:size rootViewController:viewController];
+        self.nativeDataAd = [[OSETNativeDataAd alloc] initWithSlotId:slotId size:size rootViewController:viewController];
         self.nativeDataAd.delegate = self;
         [self.nativeDataAd loadAdData];
     }
